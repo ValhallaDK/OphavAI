@@ -3,6 +3,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,7 @@ class MainActivity: ComponentActivity() {
  MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFE6B77D),secondary=Color(0xFF72CFC1),background=Color(0xFF0B1420),surface=Color(0xFF152333))) {
  var people by remember { mutableStateOf(initial) }
  var tab by remember { mutableStateOf("Hjem") }
+ var focusId by remember { mutableStateOf("") }
  var query by remember { mutableStateOf("") }
  var edit by remember { mutableStateOf<Int?>(null) }
  fun save(next:List<Person>) { people=next; val a=JSONArray(); next.forEach { a.put(JSONObject().put("name",it.name).put("born",it.born).put("place",it.place).put("notes",it.notes).put("id",it.id).put("father",it.father).put("mother",it.mother)) }; prefs.edit().putString("people",a.toString()).apply() }
@@ -36,7 +38,7 @@ class MainActivity: ComponentActivity() {
  when(tab) {
  "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer i dit arkiv"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("Fortsæt din forskning",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
  "Personer" -> { item { OutlinedTextField(query,{query=it},label={Text("Søg efter navn eller sted")},modifier=Modifier.fillMaxWidth()); Button(onClick={edit=-1}){Text("Ny person")} }; items(people.indices.filter { people[it].name.contains(query,true)||people[it].place.contains(query,true) }){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text(listOf(p.born,p.place).filter{it.isNotBlank()}.joinToString(" · "))}} } }
- "Slægt" -> { item { Text("Familierelationer",style=MaterialTheme.typography.headlineSmall); Text("Vælg en person for at registrere forældre.") }; items(people.indices.toList()){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text("Far: "+(people.find{it.id==p.father}?.name?:"Ukendt")); Text("Mor: "+(people.find{it.id==p.mother}?.name?:"Ukendt")); Text("Børn: "+people.filter{it.father==p.id||it.mother==p.id}.joinToString{it.name}.ifBlank{"Ingen registreret"})}} } }
+ "Slægt" -> { item { Text("Familierelationer",style=MaterialTheme.typography.headlineSmall); Text("Vælg en person for at se anerne."); if(people.isNotEmpty()){ ParentPicker("Hovedperson",focusId.ifBlank{people.first().id},people){focusId=it}; AncestorTree(people.find{it.id==focusId}?:people.first(),people){p->edit=people.indexOf(p)} } }; items(people.indices.toList()){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text("Far: "+(people.find{it.id==p.father}?.name?:"Ukendt")); Text("Mor: "+(people.find{it.id==p.mother}?.name?:"Ukendt")); Text("Børn: "+people.filter{it.father==p.id||it.mother==p.id}.joinToString{it.name}.ifBlank{"Ingen registreret"})}} } }
  "Forskning" -> { item { Text("Forskningsværksted",style=MaterialTheme.typography.headlineSmall); Text("AI-forskning er endnu ikke tilsluttet. Gem foreløbige spor og spørgsmål i personens noter.") }; items(people.filter{it.notes.isNotBlank()}){p->Card{Column(Modifier.padding(16.dp)){Text(p.name);Text(p.notes)}}} }
  else -> { item { Text("Kildearkiv",style=MaterialTheme.typography.headlineSmall); Text("Kilderegistrering kommer i en senere version. Notér arkiv, opslag og dato i personens noter indtil da.") } }
  }
@@ -79,6 +81,35 @@ fun hasAncestor(start:String,target:String?,people:List<Person>):Boolean {
  DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
  DropdownMenuItem(text={Text("Ukendt")},onClick={onSelect("");expanded=false})
  people.forEach{p->DropdownMenuItem(text={Text(p.name)},onClick={onSelect(p.id);expanded=false})}
+ }
+ }
+}
+
+@Composable fun AncestorTree(root:Person,people:List<Person>,onPerson:(Person)->Unit){
+ val byId=people.associateBy{it.id}
+ var depth by remember { mutableStateOf(3) }
+ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ OutlinedButton(onClick={depth=(depth-1).coerceAtLeast(2)}){Text("−")}
+ Text("$depth generationer",modifier=Modifier.padding(top=12.dp))
+ OutlinedButton(onClick={depth=(depth+1).coerceAtMost(5)}){Text("+")}
+ }
+ Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally){
+ var generation:List<Person?> = listOf(root)
+ repeat(depth){level->
+ if(level>0) Text("│",color=MaterialTheme.colorScheme.secondary)
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ generation.forEach{p->
+ Card(onClick={if(p!=null)onPerson(p)},modifier=Modifier.width(136.dp),enabled=p!=null){
+ Column(Modifier.padding(12.dp)){
+ Text(p?.name?:"Ukendt",style=MaterialTheme.typography.titleSmall)
+ Text(p?.born.orEmpty(),style=MaterialTheme.typography.bodySmall)
+ }
+ }
+ }
+ }
+ generation=generation.flatMap{p->listOf(byId[p?.father],byId[p?.mother])}
+ }
  }
  }
 }
