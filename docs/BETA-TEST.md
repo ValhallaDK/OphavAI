@@ -29,3 +29,12 @@ GitHub Actions kører JVM-enhedstest før APK-bygning. De erstatter ikke fysisk 
 - Kopiér svaret, vend tilbage til Ophav, indsæt det og gem. Kontroller forskningsopgaven og at stamtræet er uændret.
 - Kontroller fallback til chatgpt.com, hvis appen ikke er installeret, og at spørgsmål bevares ved rotation.
 - Avanceret privat server er stadig tilgængelig; betalingssystemet er ikke aktiveret.
+
+## 0.5.0 · Officielt Sign in with ChatGPT (privat lokal beta)
+- Åbn Forskning → Start AI-undersøgelse → Continue with ChatGPT. Browseren åbner OpenAIs autorisationsside. Log ind med din egen konto og godkend eventuel brug af din plan. Ingen API-nøgle eller serveradresse kræves.
+- Efter browserens besked vend tilbage til Ophav. Kontroller at den verificerede konto bliver vist. Vælg en tilgængelig model, indtast fiktive historiske oplysninger, godkend afsendelse og start. Test både plan uden web og websøgning. Kontrollér resultat og kildehenvisninger; gem derefter som opgave, ikke som verificerede fakta.
+- Prøv afbrudt login, manglende samtykke, manglende netværk, en model uden web og eventuel brugsgrænse. Der må ikke gemmes et ufuldstændigt svar, og ingen anmodninger må skifte automatisk til en anden betalingsvej.
+- Genstart appen og kontroller, at forbindelsen gemmes; test logout, gen-login til samme registrering og genstart under browserlogin (start nyt login om nødvendigt). Ingen tokens må optræde i Ophav-sikkerhedskopien.
+- Dette er et lokalt, personligt testprojekt. Offentlig betalt eller serverhostet distribution via ChatGPT-plan kræver separat adgang/partnergodkendelse. Se https://developers.openai.com/siwc/token-sharing-open-source og https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt.
+- Der er kun én aktiv konto i denne beta. Log ud og nulstil forbindelsen for at skifte konto; administrer eller afbryd den tidligere forbindelse i ChatGPTs indstillinger. Betalingssystemet er stadig ikke aktiveret.
+

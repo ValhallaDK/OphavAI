@@ -49,7 +49,7 @@ class MainActivity: ComponentActivity() {
      saveTasks(if (tasks.any { it.id == updated.id }) tasks.map { if (it.id == updated.id) updated else it } else tasks + updated)
  }
  if (aiOpen) {
-     ChatGptResearchDialog(
+     ConnectedChatGptResearchDialog(
          person = people.find { it.id == researchPersonId },
          endpoint = aiEndpoint,
          token = aiToken,
@@ -173,8 +173,8 @@ class MainActivity: ComponentActivity() {
          Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()) {
              Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                  Text("Ophav AI",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary)
-                 Text("Undersøg din slægt med ChatGPT, og gem resultaterne direkte i Ophav.")
-                 Text("Privat beta · klar uden serveropsætning",style=MaterialTheme.typography.labelMedium)
+                 Text("Log ind med din ChatGPT-konto, vælg AI-model, og undersøg din slægt direkte i Ophav.")
+                 Text("Privat beta · ChatGPT-login · ingen serveradresse",style=MaterialTheme.typography.labelMedium)
                  Button(onClick={aiOpen=true},modifier=Modifier.fillMaxWidth()){Text("Start AI-undersøgelse")}
              }
          }
@@ -290,4 +290,5 @@ private fun java.io.InputStream.readNBytesCompat(limit:Int):ByteArray {
  while(true){val n=read(buffer);if(n<0)break;require(out.size()+n<=limit){"Filen er for stor (maks. 10 MB)"};out.write(buffer,0,n)}
  return out.toByteArray()
 }
+
 
