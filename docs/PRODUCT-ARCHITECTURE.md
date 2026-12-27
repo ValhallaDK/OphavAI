@@ -1,5 +1,5 @@
 # Ophav – produktarkitektur
-Status: designforslag, ikke implementeret.
+Status: lokal Android-beta 0.3.0 med konfigurerbar, privat AI-serverprototype. Serveren skal deployes og live-testes. Offentlig betaling og flerbrugersikkerhed er ikke implementeret.
 
 ## Forskningsagent
 Server-side modeladapter med konfigurerbart model-ID. Ingen API-nøgler i APK.
@@ -17,3 +17,4 @@ Gratis lokal slægtsdatabase; køb af forskningskreditter via Google Play Billin
 4. Sikkerhed: brugeradskillelse, hemmeligheder, adgangskontrol, sletning/eksport, samtykke før upload af persondata.
 5. Android: installation, rotation, procesgenstart, offline, tilgængelighed, store stamtræer.
 6. Lukket beta med syntetiske eller samtykkebaserede data. Ingen offentlig betalingsrelease før verificerede builds, beståede tests og gennemgang af databeskyttelse.
+

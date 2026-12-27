@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,19 +30,40 @@ class MainActivity: ComponentActivity() {
  val prefs=getSharedPreferences("ophav",MODE_PRIVATE)
  val initial=runCatching { readPeople(prefs.getString("people","[]").orEmpty()) }.getOrDefault(emptyList())
  setContent {
- MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFE6B77D),secondary=Color(0xFF72CFC1),background=Color(0xFF0B1420),surface=Color(0xFF152333))) {
+ MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFECC46C),onPrimary=Color(0xFF142A19),secondary=Color(0xFFA8CCAA),background=Color(0xFF0C1C16),surface=Color(0xFF172920),onBackground=Color(0xFFF0EDE2),onSurface=Color(0xFFF0EDE2))) {
  var people by remember { mutableStateOf(initial) }
  var sources by remember { mutableStateOf(readSources(prefs.getString("sources","[]").orEmpty())) }
  var tasks by remember { mutableStateOf(runCatching { readTasks(prefs.getString("tasks","[]").orEmpty()) }.getOrDefault(emptyList())) }
  var taskEdit by remember { mutableStateOf<ResearchTask?>(null) }
  var taskFilter by remember { mutableStateOf("Aktive") }
  var researchPersonId by remember { mutableStateOf("") }
+ var aiOpen by remember { mutableStateOf(false) }
+ var aiEndpoint by remember { mutableStateOf(prefs.getString("aiEndpoint","").orEmpty()) }
+ var aiToken by remember { mutableStateOf("") }
  fun saveTasks(next: List<ResearchTask>) {
      tasks = next
      prefs.edit().putString("tasks", writeTasks(next)).apply()
  }
  fun updateTask(updated: ResearchTask) {
      saveTasks(if (tasks.any { it.id == updated.id }) tasks.map { if (it.id == updated.id) updated else it } else tasks + updated)
+ }
+ if (aiOpen) {
+     AiResearchDialog(
+         person = people.find { it.id == researchPersonId },
+         endpoint = aiEndpoint,
+         token = aiToken,
+         onConnection = { endpoint, token ->
+             aiEndpoint = endpoint
+             aiToken = token
+             prefs.edit().putString("aiEndpoint", endpoint).apply()
+         },
+         onDismiss = { aiOpen = false },
+         onSave = { task ->
+             updateTask(task)
+             taskFilter = "Aktive"
+             aiOpen = false
+         }
+     )
  }
  taskEdit?.let { task ->
      val persisted = tasks.any { it.id == task.id }
@@ -124,7 +150,16 @@ class MainActivity: ComponentActivity() {
  pendingImport?.let{incoming->AlertDialog(onDismissRequest={pendingImport=null},title={Text("Importér stamtræ?")},text={Text("${incoming.size} personer tilføjes. Eksisterende personer beholdes. Navn, fødsel, død, erhverv, noter og forældre importeres. Dubletter sammenlægges ikke.")},confirmButton={TextButton(onClick={save(people+incoming);pendingImport=null;transferMessage="Import gennemført"}){Text("Importér")}},dismissButton={TextButton(onClick={pendingImport=null}){Text("Annuller")}})}
  Scaffold(bottomBar={ NavigationBar { listOf("Hjem","Personer","Slægt","Forskning","Kilder").forEach { t -> NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Text(when(t){"Hjem"->"⌂";"Personer"->"♧";"Slægt"->"♧";"Forskning"->"✦";else->"▤"},fontSize=22.sp)},label={Text(t)}) } } }) { padding ->
  LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
- item { Text("O P H A V",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.primary); Text("Din historie begynder før dig.",color=MaterialTheme.colorScheme.secondary) }
+ item {
+     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+         Image(painterResource(R.drawable.ophav_logo), contentDescription = "Ophav – slægtstræ med rødder",
+             modifier = Modifier.size(66.dp).clip(RoundedCornerShape(14.dp)))
+         Column {
+             Text("O P H A V",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.primary)
+             Text("Din historie begynder før dig.",color=MaterialTheme.colorScheme.secondary,style=MaterialTheme.typography.bodyMedium)
+         }
+     }
+ }
  when(tab) {
  "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer · ${sources.size} kilder · ${tasks.count{it.status != "Afsluttet"}} aktive opgaver"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("GEDCOM",style=MaterialTheme.typography.titleLarge); Text("Foreløbig import og eksport af grunddata."); OutlinedButton(onClick={importer.launch(arrayOf("*/*"))}){Text("Importér GEDCOM")}; OutlinedButton(onClick={exporter.launch("Ophav.ged")},enabled=people.isNotEmpty()){Text("Eksportér GEDCOM")}; Text("Sikkerhedskopi",style=MaterialTheme.typography.titleLarge); Text("Bevar hele Ophav-arkivet med personer, kilder og forskningsopgaver."); OutlinedButton(onClick={backupNotice=true}){Text("Gem sikkerhedskopi")}; OutlinedButton(onClick={backupImporter.launch(arrayOf("application/json","application/octet-stream","text/plain"))}){Text("Gendan sikkerhedskopi")}; if(transferMessage.isNotBlank()) Text(transferMessage); Text("Senest tilføjede personer",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
  "Personer" -> { item { OutlinedTextField(query,{query=it},label={Text("Søg efter navn eller sted")},modifier=Modifier.fillMaxWidth()); Button(onClick={edit=-1}){Text("Ny person")} }; items(people.indices.filter { people[it].name.contains(query,true)||people[it].place.contains(query,true) }){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text(listOf(p.born,p.place,p.died.takeIf{it.isNotBlank()}?.let{"Død: "+it}.orEmpty(),p.occupation).filter{it.isNotBlank()}.joinToString(" · "));Row { TextButton(onClick={timelineId=p.id}){Text("Livshistorie")}; TextButton(onClick={researchPersonId=p.id; taskFilter="Aktive"; tab="Forskning"}){Text("Forskning")} }}} } }
@@ -134,6 +169,14 @@ class MainActivity: ComponentActivity() {
          Text("Forskningsværksted",style=MaterialTheme.typography.headlineSmall)
          Text("${tasks.count { it.status == "Åben" }} åbne · ${tasks.count { it.status == "I gang" }} i gang · ${tasks.count { it.status == "Afsluttet" }} afsluttede")
          Text("Planlæg undersøgelser og registrér det du finder. Opgaverne ændrer ikke automatisk stamtræet.")
+         Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()) {
+             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                 Text("Ophav AI",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary)
+                 Text("Specialiseret slægtsforskning med forskningsplan og offentlig websøgning.")
+                 Text(if (aiEndpoint.isBlank() || aiToken.isBlank()) "Beta · serveropsætning påkrævet" else "Beta · serveroplysninger angivet",style=MaterialTheme.typography.labelMedium)
+                 Button(onClick={aiOpen=true},modifier=Modifier.fillMaxWidth()){Text("Start AI-undersøgelse")}
+             }
+         }
          Button(onClick={taskEdit=ResearchTask(personId=researchPersonId)}){Text("Ny forskningsopgave")}
          ResearchOption("Vis", listOf("Aktive", "Alle", "Afsluttede"), taskFilter) { taskFilter = it }
          ParentPicker("Afgræns til person",researchPersonId,people,emptyLabel="Alle personer"){researchPersonId=it}
@@ -175,9 +218,9 @@ class MainActivity: ComponentActivity() {
              }
          }
      }
-     item { Text("AI-forskning er endnu ikke forbundet. Du kan kopiere en forskningsbrief fra en opgave.",style=MaterialTheme.typography.bodySmall) }
+
  }
- else -> { item { Text("Kildearkiv",style=MaterialTheme.typography.headlineSmall); Text("Registrér dokumentation og knyt den til en person."); Button(onClick={sourceEdit=ResearchSource()}){Text("Tilføj kilde")} }; items(sources){s->Card(onClick={sourceEdit=s},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(s.title,style=MaterialTheme.typography.titleLarge);Text(s.archive+" · "+s.reference);Text(people.find{it.id==s.personId}?.name?:"Ingen person tilknyttet");Text(s.status);if(s.notes.isNotBlank())Text(s.notes)}}} }
+ else -> { item { ArchiveDirectory() }; item { Text("Kildearkiv",style=MaterialTheme.typography.headlineSmall); Text("Registrér dokumentation og knyt den til en person."); Button(onClick={sourceEdit=ResearchSource()}){Text("Tilføj kilde")} }; items(sources){s->Card(onClick={sourceEdit=s},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(s.title,style=MaterialTheme.typography.titleLarge);Text(s.archive+" · "+s.reference);Text(people.find{it.id==s.personId}?.name?:"Ingen person tilknyttet");Text(s.status);if(s.notes.isNotBlank())Text(s.notes)}}} }
  }
  }
  }

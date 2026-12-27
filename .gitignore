@@ -3,3 +3,9 @@
 local.properties
 *.jks
 .env
+
+
+# Private server configuration
+.env
+.env.*
+!.env.example

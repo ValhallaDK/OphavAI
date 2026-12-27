@@ -13,3 +13,11 @@ Test nye funktioner med fiktive personer før vigtige data.
 10. Betaling og serverbaseret AI er endnu ikke aktiveret.
 
 GitHub Actions kører JVM-enhedstest før APK-bygning. De erstatter ikke fysisk Android-test.
+
+## 0.3.0
+- Kontrollér Ophav-ikonet i startmenuen og det nye mørkegrønne/guld-tema.
+- Åbn Kilder → Danske arkiver og kontrollér eksterne links.
+- Åbn Forskning → Ophav AI. Uden serveradresse/adgangskode skal start være deaktiveret. Indtast ikke API-nøglen i APK.
+- Med en privat HTTPS-beta-server: gennemgå kontekst, godkend afsendelse og test plan og eventuelt web med fiktive historiske data. Gem resultatet som opgave og kontrollér at stamtræet ikke ændres.
+- Hvis web er deaktiveret, skal serveren afvise webtilstand. Kontrollér fejl ved forkert adgangskode, netværksfejl og afbrudt svar.
+- Betalingssystemet er stadig ikke aktiveret.
