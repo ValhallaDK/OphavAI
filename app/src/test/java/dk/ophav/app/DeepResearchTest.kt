@@ -50,6 +50,15 @@ class DeepResearchTest {
         assertTrue(report.coverage.contains("Ingen afsluttede"))
         assertTrue(report.sources.isEmpty())
     }
+    @Test fun finishedSearchesCanBeRetainedAsExplicitlyPartialReport() {
+        val source = WebResearchSource("Historisk kilde", "https://example.org/historie")
+        val partial = DeepResearch.partialReport(ResearchDepth.DEEP, listOf(ResearchPass("Færdig runde", 2, listOf(source))))!!
+        assertTrue(partial.partial)
+        assertTrue(partial.coverage.contains("Delresultat"))
+        assertTrue(partial.answer.contains("Færdig runde"))
+        assertEquals(listOf(source), partial.sources)
+        assertNull(DeepResearch.partialReport(ResearchDepth.DEEP, emptyList()))
+    }
     @Test fun quickAndPlanUseOneRequestOnly() = runBlocking {
         for (depth in listOf(ResearchDepth.PLAN, ResearchDepth.QUICK)) {
             var calls = 0

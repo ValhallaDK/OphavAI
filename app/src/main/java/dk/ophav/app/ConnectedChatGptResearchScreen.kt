@@ -240,7 +240,7 @@ fun ConnectedChatGptResearchDialog(
             if (result != null) {
                 TextButton(enabled = work.isEmpty(), onClick = {
                     onSave(ResearchTask(personId = person?.id.orEmpty(), question = submittedQuestion, result = result.notes(submittedModel), status = "I gang"))
-                }) { Text("Gem resultat") }
+                }) { Text(if (result.partial) "Gem delresultat" else "Gem resultat") }
             } else {
                 TextButton(enabled = work.isEmpty() && status.sharing && models.any { it.slug == selected } && question.isNotBlank() && consent,
                     onClick = {
@@ -268,6 +268,7 @@ fun ConnectedChatGptResearchDialog(
                                     }
                                 }
                             } finally {
+                                if (report == null) report = DeepResearch.partialReport(depth, livePasses)
                                 round++; liveText = ""; livePasses = emptyList()
                             }
                         }
