@@ -18,19 +18,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
-import org.json.JSONObject
 
-data class Person(val name:String,val born:String,val place:String,val notes:String,val id:String=java.util.UUID.randomUUID().toString(),val father:String="",val mother:String="",val died:String="",val occupation:String="",val deathPlace:String="")
 class MainActivity: ComponentActivity() {
  override fun onCreate(savedInstanceState:Bundle?) {
  super.onCreate(savedInstanceState)
  val prefs=getSharedPreferences("ophav",MODE_PRIVATE)
- val initial=runCatching { val a=JSONArray(prefs.getString("people","[]")); List(a.length()){i-> val p=a.getJSONObject(i); Person(p.getString("name"),p.optString("born"),p.optString("place"),p.optString("notes"),p.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },p.optString("father"),p.optString("mother"),p.optString("died"),p.optString("occupation"),p.optString("deathPlace")) } }.getOrDefault(emptyList())
+ val initial=runCatching { readPeople(prefs.getString("people","[]").orEmpty()) }.getOrDefault(emptyList())
  setContent {
  MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFE6B77D),secondary=Color(0xFF72CFC1),background=Color(0xFF0B1420),surface=Color(0xFF152333))) {
  var people by remember { mutableStateOf(initial) }
  var sources by remember { mutableStateOf(readSources(prefs.getString("sources","[]").orEmpty())) }
+ var tasks by remember { mutableStateOf(runCatching { readTasks(prefs.getString("tasks","[]").orEmpty()) }.getOrDefault(emptyList())) }
+ var taskEdit by remember { mutableStateOf<ResearchTask?>(null) }
+ var taskFilter by remember { mutableStateOf("Aktive") }
+ var researchPersonId by remember { mutableStateOf("") }
+ fun saveTasks(next: List<ResearchTask>) {
+     tasks = next
+     prefs.edit().putString("tasks", writeTasks(next)).apply()
+ }
+ fun updateTask(updated: ResearchTask) {
+     saveTasks(if (tasks.any { it.id == updated.id }) tasks.map { if (it.id == updated.id) updated else it } else tasks + updated)
+ }
+ taskEdit?.let { task ->
+     val persisted = tasks.any { it.id == task.id }
+     ResearchTaskDialog(task, people,
+         onDismiss = { taskEdit = null },
+         onSave = { updated -> updateTask(updated); taskEdit = null },
+         onDelete = if (persisted) { { saveTasks(tasks.filterNot { it.id == task.id }); taskEdit = null } } else null)
+ }
  var timelineId by remember { mutableStateOf<String?>(null) }
  timelineId?.let { id -> people.find{it.id==id}?.let { p -> AlertDialog(onDismissRequest={timelineId=null},title={Text("Livshistorie · "+p.name)},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){ listOf(Triple("Fødsel",p.born,p.place),Triple("Erhverv","",p.occupation),Triple("Død",p.died,p.deathPlace)).filter{it.second.isNotBlank()||it.third.isNotBlank()}.forEach{(label,date,detail)->Text(label,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary);Text(listOf(date,detail).filter{it.isNotBlank()}.joinToString(" · "))};Text("Dokumentation",style=MaterialTheme.typography.titleMedium);sources.filter{it.personId==id}.forEach{s->Text(s.title+" · "+s.status);Text(s.reference)};if(p.notes.isNotBlank()){Text("Forskningsnoter");Text(p.notes)}}},confirmButton={TextButton(onClick={timelineId=null}){Text("Luk")}}) } }
  var sourceEdit by remember { mutableStateOf<ResearchSource?>(null) }
@@ -40,10 +55,63 @@ class MainActivity: ComponentActivity() {
  var focusId by remember { mutableStateOf("") }
  var query by remember { mutableStateOf("") }
  var edit by remember { mutableStateOf<Int?>(null) }
- fun save(next:List<Person>) { people=next; val a=JSONArray(); next.forEach { a.put(JSONObject().put("name",it.name).put("born",it.born).put("place",it.place).put("notes",it.notes).put("id",it.id).put("father",it.father).put("mother",it.mother).put("died",it.died).put("occupation",it.occupation).put("deathPlace",it.deathPlace)) }; prefs.edit().putString("people",a.toString()).apply() }
+ fun save(next:List<Person>) {
+     people=next
+     prefs.edit().putString("people",writePeople(next)).apply()
+ }
  val context=LocalContext.current
  var transferMessage by remember { mutableStateOf("") }
  var pendingImport by remember { mutableStateOf<List<Person>?>(null) }
+ var pendingBackup by remember { mutableStateOf<OphavBackup?>(null) }
+ var backupNotice by remember { mutableStateOf(false) }
+ val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+     if (uri != null) runCatching {
+         val raw = requireNotNull(context.contentResolver.openInputStream(uri)).use {
+             it.readNBytesCompat(OphavBackup.MAX_BYTES)
+         }.toString(Charsets.UTF_8)
+         OphavBackup.decode(raw)
+     }.onSuccess { pendingBackup = it }
+         .onFailure { transferMessage = "Gendannelse mislykkedes: " + it.message }
+ }
+ val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+     if (uri != null) runCatching {
+         val bytes = OphavBackup(people, sources, tasks).encode().toByteArray(Charsets.UTF_8)
+         require(bytes.size <= OphavBackup.MAX_BYTES) { "Sikkerhedskopien overskrider 10 MB" }
+         requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(bytes) }
+     }.onSuccess { transferMessage = "Sikkerhedskopi gemt" }
+         .onFailure { transferMessage = "Sikkerhedskopi mislykkedes: " + it.message }
+ }
+ if (backupNotice) AlertDialog(
+     onDismissRequest = { backupNotice = false },
+     title = { Text("Gem sikkerhedskopi") },
+     text = { Text("Kopien indeholder alle personer, kilder og forskningsopgaver. Den er ikke krypteret og kan indeholde private oplysninger. Gem den et sikkert sted.") },
+     confirmButton = { TextButton(onClick = { backupNotice = false; backupExporter.launch("Ophav-sikkerhedskopi.json") }) { Text("Vælg placering") } },
+     dismissButton = { TextButton(onClick = { backupNotice = false }) { Text("Annuller") } }
+ )
+ pendingBackup?.let { backup ->
+     AlertDialog(
+         onDismissRequest = { pendingBackup = null },
+         title = { Text("Erstat dit lokale arkiv?") },
+         text = { Text("Sikkerhedskopien indeholder ${backup.people.size} personer, ${backup.sources.size} kilder og ${backup.tasks.size} forskningsopgaver. Alle nuværende data bliver erstattet, ikke flettet sammen. Gem en sikkerhedskopi af dit nuværende arkiv først, hvis du vil bevare det.") },
+         confirmButton = { TextButton(onClick = {
+             val saved = runCatching {
+                 prefs.edit().putString("people", writePeople(backup.people))
+                     .putString("sources", writeSources(backup.sources))
+                     .putString("tasks", writeTasks(backup.tasks)).commit()
+             }.getOrDefault(false)
+             if (saved) {
+                 people = backup.people
+                 sources = backup.sources
+                 tasks = backup.tasks
+                 focusId = ""
+                 researchPersonId = ""
+                 transferMessage = "Arkivet er gendannet"
+             } else transferMessage = "Kunne ikke gemme gendannelsen"
+             pendingBackup = null
+         }) { Text("Erstat arkiv") } },
+         dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("Annuller") } }
+     )
+ }
  val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
  if(uri!=null)runCatching{
  val bytes=context.contentResolver.openInputStream(uri)!!.use{it.readNBytesCompat(10*1024*1024)}
@@ -58,10 +126,57 @@ class MainActivity: ComponentActivity() {
  LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
  item { Text("O P H A V",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.primary); Text("Din historie begynder før dig.",color=MaterialTheme.colorScheme.secondary) }
  when(tab) {
- "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer i dit arkiv"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("GEDCOM",style=MaterialTheme.typography.titleLarge); Text("Foreløbig import og eksport af grunddata."); OutlinedButton(onClick={importer.launch(arrayOf("*/*"))}){Text("Importér GEDCOM")}; OutlinedButton(onClick={exporter.launch("Ophav.ged")},enabled=people.isNotEmpty()){Text("Eksportér GEDCOM")}; Text(transferMessage); Text("Fortsæt din forskning",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
- "Personer" -> { item { OutlinedTextField(query,{query=it},label={Text("Søg efter navn eller sted")},modifier=Modifier.fillMaxWidth()); Button(onClick={edit=-1}){Text("Ny person")} }; items(people.indices.filter { people[it].name.contains(query,true)||people[it].place.contains(query,true) }){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text(listOf(p.born,p.place,p.died.takeIf{it.isNotBlank()}?.let{"Død: "+it}.orEmpty(),p.occupation).filter{it.isNotBlank()}.joinToString(" · "));TextButton(onClick={timelineId=p.id}){Text("Se livshistorie →")}}} } }
+ "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer · ${sources.size} kilder · ${tasks.count{it.status != "Afsluttet"}} aktive opgaver"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("GEDCOM",style=MaterialTheme.typography.titleLarge); Text("Foreløbig import og eksport af grunddata."); OutlinedButton(onClick={importer.launch(arrayOf("*/*"))}){Text("Importér GEDCOM")}; OutlinedButton(onClick={exporter.launch("Ophav.ged")},enabled=people.isNotEmpty()){Text("Eksportér GEDCOM")}; Text("Sikkerhedskopi",style=MaterialTheme.typography.titleLarge); Text("Bevar hele Ophav-arkivet med personer, kilder og forskningsopgaver."); OutlinedButton(onClick={backupNotice=true}){Text("Gem sikkerhedskopi")}; OutlinedButton(onClick={backupImporter.launch(arrayOf("application/json","application/octet-stream","text/plain"))}){Text("Gendan sikkerhedskopi")}; if(transferMessage.isNotBlank()) Text(transferMessage); Text("Senest tilføjede personer",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
+ "Personer" -> { item { OutlinedTextField(query,{query=it},label={Text("Søg efter navn eller sted")},modifier=Modifier.fillMaxWidth()); Button(onClick={edit=-1}){Text("Ny person")} }; items(people.indices.filter { people[it].name.contains(query,true)||people[it].place.contains(query,true) }){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text(listOf(p.born,p.place,p.died.takeIf{it.isNotBlank()}?.let{"Død: "+it}.orEmpty(),p.occupation).filter{it.isNotBlank()}.joinToString(" · "));Row { TextButton(onClick={timelineId=p.id}){Text("Livshistorie")}; TextButton(onClick={researchPersonId=p.id; taskFilter="Aktive"; tab="Forskning"}){Text("Forskning")} }}} } }
  "Slægt" -> { item { Text("Familierelationer",style=MaterialTheme.typography.headlineSmall); Text("Vælg en person for at se anerne."); if(people.isNotEmpty()){ ParentPicker("Hovedperson",focusId.ifBlank{people.first().id},people){focusId=it}; AncestorTree(people.find{it.id==focusId}?:people.first(),people){p->edit=people.indexOf(p)} } }; items(people.indices.toList()){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text("Far: "+(people.find{it.id==p.father}?.name?:"Ukendt")); Text("Mor: "+(people.find{it.id==p.mother}?.name?:"Ukendt")); Text("Kilder: "+sources.count{it.personId==p.id}); Text("Børn: "+people.filter{it.father==p.id||it.mother==p.id}.joinToString{it.name}.ifBlank{"Ingen registreret"})}} } }
- "Forskning" -> { item { Text("Forskningsværksted",style=MaterialTheme.typography.headlineSmall); Text("AI-forskning er endnu ikke tilsluttet. Gem foreløbige spor og spørgsmål i personens noter.") }; items(people.filter{it.notes.isNotBlank()}){p->Card{Column(Modifier.padding(16.dp)){Text(p.name);Text(p.notes)}}} }
+ "Forskning" -> {
+     item {
+         Text("Forskningsværksted",style=MaterialTheme.typography.headlineSmall)
+         Text("${tasks.count { it.status == "Åben" }} åbne · ${tasks.count { it.status == "I gang" }} i gang · ${tasks.count { it.status == "Afsluttet" }} afsluttede")
+         Text("Planlæg undersøgelser og registrér det du finder. Opgaverne ændrer ikke automatisk stamtræet.")
+         Button(onClick={taskEdit=ResearchTask(personId=researchPersonId)}){Text("Ny forskningsopgave")}
+         ResearchOption("Vis", listOf("Aktive", "Alle", "Afsluttede"), taskFilter) { taskFilter = it }
+         ParentPicker("Afgræns til person",researchPersonId,people,emptyLabel="Alle personer"){researchPersonId=it}
+     }
+     val visibleTasks = sortedTasks(tasks).filter { task ->
+         (researchPersonId.isBlank() || task.personId == researchPersonId) &&
+         when(taskFilter) {
+             "Aktive" -> task.status != "Afsluttet"
+             "Afsluttede" -> task.status == "Afsluttet"
+             else -> true
+         }
+     }
+     if (visibleTasks.isEmpty()) item { Text("Ingen opgaver i dette udvalg.") }
+     items(visibleTasks, key = { it.id }) { task ->
+         ResearchTaskCard(task, people.find { it.id == task.personId },
+             onEdit = { taskEdit = task }, onStatus = { status -> updateTask(task.copy(status = status)) })
+     }
+     people.find { it.id == researchPersonId }?.let { selected ->
+         val suggestions = suggestedTasks(selected).filter { suggestion ->
+             tasks.none { it.personId == selected.id && it.question.equals(suggestion.question, ignoreCase = true) }
+         }
+         if (suggestions.isNotEmpty()) item { Text("Forslag til undersøgelser", style=MaterialTheme.typography.titleLarge) }
+         items(suggestions, key = { "suggestion:" + it.question }) { suggestion ->
+             OutlinedCard(Modifier.fillMaxWidth()) {
+                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                     Text(suggestion.question, style = MaterialTheme.typography.titleMedium)
+                     Text(suggestion.plan)
+                     TextButton(onClick = { taskEdit = suggestion }) { Text("Opret opgave") }
+                 }
+             }
+         }
+     }
+     val personNotes = people.filter { it.notes.isNotBlank() && (researchPersonId.isBlank() || it.id == researchPersonId) }
+     if (personNotes.isNotEmpty()) {
+         item { Text("Personernes forskningsnoter",style=MaterialTheme.typography.titleLarge) }
+         items(personNotes, key = { "note:" + it.id }) { p ->
+             Card(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()) {
+                 Column(Modifier.padding(16.dp)) { Text(p.name,style=MaterialTheme.typography.titleMedium);Text(p.notes) }
+             }
+         }
+     }
+     item { Text("AI-forskning er endnu ikke forbundet. Du kan kopiere en forskningsbrief fra en opgave.",style=MaterialTheme.typography.bodySmall) }
+ }
  else -> { item { Text("Kildearkiv",style=MaterialTheme.typography.headlineSmall); Text("Registrér dokumentation og knyt den til en person."); Button(onClick={sourceEdit=ResearchSource()}){Text("Tilføj kilde")} }; items(sources){s->Card(onClick={sourceEdit=s},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(s.title,style=MaterialTheme.typography.titleLarge);Text(s.archive+" · "+s.reference);Text(people.find{it.id==s.personId}?.name?:"Ingen person tilknyttet");Text(s.status);if(s.notes.isNotBlank())Text(s.notes)}}} }
  }
  }
@@ -85,26 +200,12 @@ class MainActivity: ComponentActivity() {
  }
 }
 
-fun hasAncestor(start:String,target:String?,people:List<Person>):Boolean {
- if(target==null)return false
- val visited=mutableSetOf<String>()
- val queue=java.util.ArrayDeque<String>()
- queue.add(start)
- while(queue.isNotEmpty()){
- val id=queue.removeFirst()
- if(id==target)return true
- if(!visited.add(id))continue
- val p=people.find{it.id==id}?:continue
- listOf(p.father,p.mother).filter{it.isNotBlank()}.forEach{queue.add(it)}
- }
- return false
-}
-@Composable fun ParentPicker(label:String,selected:String,people:List<Person>,onSelect:(String)->Unit){
+@Composable fun ParentPicker(label:String,selected:String,people:List<Person>,emptyLabel:String="Ukendt",onSelect:(String)->Unit){
  var expanded by remember{mutableStateOf(false)}
  Box {
- OutlinedButton(onClick={expanded=true}){Text(label+": "+(people.find{it.id==selected}?.name?:"Ukendt"))}
+ OutlinedButton(onClick={expanded=true}){Text(label+": "+(people.find{it.id==selected}?.name?:emptyLabel))}
  DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
- DropdownMenuItem(text={Text("Ukendt")},onClick={onSelect("");expanded=false})
+ DropdownMenuItem(text={Text(emptyLabel)},onClick={onSelect("");expanded=false})
  people.forEach{p->DropdownMenuItem(text={Text(p.name)},onClick={onSelect(p.id);expanded=false})}
  }
  }
@@ -145,3 +246,4 @@ private fun java.io.InputStream.readNBytesCompat(limit:Int):ByteArray {
  while(true){val n=read(buffer);if(n<0)break;require(out.size()+n<=limit){"Filen er for stor (maks. 10 MB)"};out.write(buffer,0,n)}
  return out.toByteArray()
 }
+

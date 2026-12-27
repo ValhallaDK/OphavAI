@@ -10,10 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class ResearchSource(val id:String=java.util.UUID.randomUUID().toString(),val title:String="",val archive:String="",val reference:String="",val url:String="",val personId:String="",val notes:String="",val status:String="Ubekræftet spor")
-fun readSources(raw:String):List<ResearchSource> = runCatching {
- val a=JSONArray(raw)
+internal fun decodeSources(a: JSONArray): List<ResearchSource> =
  List(a.length()){i->val o=a.getJSONObject(i);ResearchSource(o.getString("id"),o.optString("title"),o.optString("archive"),o.optString("reference"),o.optString("url"),o.optString("personId"),o.optString("notes"),o.optString("status","Ubekræftet spor"))}
-}.getOrDefault(emptyList())
+fun readSources(raw:String):List<ResearchSource> = runCatching { decodeSources(JSONArray(raw)) }.getOrDefault(emptyList())
 fun writeSources(sources:List<ResearchSource>):String {
  val a=JSONArray()
  sources.forEach{s->a.put(JSONObject().put("id",s.id).put("title",s.title).put("archive",s.archive).put("reference",s.reference).put("url",s.url).put("personId",s.personId).put("notes",s.notes).put("status",s.status))}
@@ -36,3 +35,4 @@ fun writeSources(sources:List<ResearchSource>):String {
  }
  },confirmButton={TextButton(enabled=draft.title.isNotBlank(),onClick={onSave(draft)}){Text("Gem")}},dismissButton={TextButton(onClick=onDismiss){Text("Annuller")}})
 }
+
