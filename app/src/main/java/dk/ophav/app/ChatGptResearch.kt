@@ -7,7 +7,12 @@ fun chatGptResearchPrompt(question: String, context: String, deepSearch: Boolean
         appendLine("OPHAV – dansk slægtsforskning")
         appendLine("Du er min specialiserede danske slægtsforskningsassistent. Svar på dansk.")
         if (deepSearch) {
-            appendLine("Undersøg grundigt med de offentlige web- og arkivværktøjer, du faktisk har adgang til. Søg efter navnevarianter, patronymer, historiske sogne, folketællinger, kirkebøger, vielser, dødsfald og relevante lokalarkiver. Prøv alternative søgestrategier, og sammenhold uafhængige kilder.")
+            appendLine("Undersøg grundigt med de offentlige web- og arkivværktøjer, du faktisk har adgang til.")
+            appendLine(DeepResearch.RULES)
+            appendLine(DeepResearch.DISCOVERY)
+            appendLine(DeepResearch.FOLLOW_UP)
+            appendLine("Gennemfør begge søgerunder, inden du skriver den samlede rapport. Følg op selv, også hvis første runde er resultatløs.")
+            appendLine(DeepResearch.SYNTHESIS)
         } else {
             appendLine("Lav en prioriteret forskningsplan uden at foretage eller påstå arkivsøgninger.")
         }

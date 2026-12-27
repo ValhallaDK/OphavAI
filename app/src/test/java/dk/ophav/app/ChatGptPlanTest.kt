@@ -39,6 +39,9 @@ class ChatGptPlanTest {
         assertTrue(b.getBoolean("stream"))
         assertFalse(b.has("previous_response_id"))
         assertEquals("web_search", b.getJSONArray("tools").getJSONObject(0).getString("type"))
+        assertEquals("required", b.getString("tool_choice"))
+        assertFalse(b.has("max_tool_calls"))
+        assertFalse(p.requestBody("sample", "question", false).has("tool_choice"))
         assertFalse(p.requestBody("sample", "question", false).has("tools"))
     }
     @Test fun validatesSignedIdentityAndNonce() {
@@ -64,7 +67,20 @@ class ChatGptPlanTest {
 data: {"type":"response.completed","response":{"status":"completed","output":[]}}
 
 """
-        assertEquals("Et svar", p.readResponse(StringReader(stream).buffered()))
+        assertEquals("Et svar", p.readResponse(StringReader(stream).buffered()).text)
+    }
+    @Test fun toolCallsAreCountedAndCitationLinksBoundToSearch() {
+        val content = """{"type":"message","content":[{"type":"output_text","text":"Et fund","annotations":[{"type":"url_citation","title":"Historisk register","url":"https://example.org/historie"},{"type":"url_citation","title":"Ugyldigt","url":"javascript:alert(1)"}]}]}"""
+        fun parse(items: String) = p.readResponse(StringReader("""data: {"type":"response.completed","response":{"status":"completed","output":[$items]}}
+
+""").buffered())
+        val actual = parse("""{"type":"web_search_call","status":"completed"},{"type":"web_search_call","status":"failed"},$content""")
+        assertEquals(1, actual.webCalls)
+        assertEquals("Et fund", actual.text)
+        assertEquals(listOf("https://example.org/historie"), actual.sources.map { it.url })
+        val noSearch = parse(content)
+        assertEquals(0, noSearch.webCalls)
+        assertTrue(noSearch.sources.isEmpty())
     }
     @Test(expected = PlanException::class)
     fun interruptedStreamIsRejected() {

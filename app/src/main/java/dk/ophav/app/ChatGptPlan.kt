@@ -115,19 +115,25 @@ internal object ChatGptPlanProtocol {
         return claims
     }
 
-    fun requestBody(model: String, prompt: String, search: Boolean): JSONObject =
+    fun requestBody(model: String, prompt: String, search: Boolean, instructions: String = ""): JSONObject =
         JSONObject().put("model", model)
             .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             .put("store", false).put("stream", true).apply {
-                if (search) put("tools", JSONArray().put(JSONObject().put("type", "web_search")))
+                if (instructions.isNotBlank()) put("instructions", instructions)
+                if (search) {
+                    put("tools", JSONArray().put(JSONObject().put("type", "web_search")))
+                    put("tool_choice", "required")
+                }
             }
 
-    /** Reject failed, incomplete, empty or interrupted streams; never save partial text. */
-    fun readResponse(reader: BufferedReader, onText: (String) -> Unit = {}): String {
+    /** Count completed provider tool calls; never infer that search happened from model prose. */
+    fun readResponse(reader: BufferedReader, onText: (String) -> Unit = {}): ResearchPass {
         val text = StringBuilder()
-        val sources = linkedMapOf<String, String>()
+        val sources = linkedMapOf<String, WebResearchSource>()
         var completed = false
+        var webCalls = 0
         var eventData = StringBuilder()
+        var lastTextUpdate = 0L
         fun handle() {
             if (eventData.isEmpty()) return
             val data = eventData.toString()
@@ -139,7 +145,11 @@ internal object ChatGptPlanProtocol {
                     val delta = event.optString("delta")
                     if (text.length + delta.length > 200000) throw PlanException("Svaret er for langt. Afgræns undersøgelsen.")
                     text.append(delta)
-                    onText(text.toString())
+                    val now = System.nanoTime()
+                    if (lastTextUpdate == 0L || now - lastTextUpdate >= 250_000_000L) {
+                        onText(text.toString())
+                        lastTextUpdate = now
+                    }
                 }
                 "response.failed", "response.incomplete", "error" -> {
                     val error = event.optJSONObject("response")?.optJSONObject("error") ?: event.optJSONObject("error") ?: event
@@ -149,19 +159,30 @@ internal object ChatGptPlanProtocol {
                     val response = event.getJSONObject("response")
                     if (response.optString("status", "completed") != "completed") throw PlanException("Undersøgelsen blev ikke fuldført.")
                     val output = response.optJSONArray("output") ?: JSONArray()
+                    val completedText = mutableListOf<String>()
                     for (i in 0 until output.length()) {
-                        val content = output.optJSONObject(i)?.optJSONArray("content") ?: continue
+                        val item = output.optJSONObject(i) ?: continue
+                        if (item.optString("type") == "web_search_call" && item.optString("status") == "completed") webCalls++
+                        if (item.optString("type") != "message") continue
+                        val content = item.optJSONArray("content") ?: continue
                         for (j in 0 until content.length()) {
-                            val annotations = content.optJSONObject(j)?.optJSONArray("annotations") ?: continue
+                            val part = content.optJSONObject(j) ?: continue
+                            if (part.optString("type") != "output_text") continue
+                            completedText.add(part.optString("text"))
+                            val annotations = part.optJSONArray("annotations") ?: continue
                             for (k in 0 until annotations.length()) {
                                 val a = annotations.optJSONObject(k) ?: continue
                                 if (a.optString("type") == "url_citation") {
                                     val url = a.optString("url")
-                                    if (url.startsWith("https://") || url.startsWith("http://")) sources[url] = a.optString("title", url)
+                                    if (safeResearchSource(url) && sources.size < 40) {
+                                        sources[url] = WebResearchSource(a.optString("title").ifBlank { url }.take(250), url)
+                                    }
                                 }
                             }
                         }
                     }
+                    if (text.isBlank()) text.append(completedText.joinToString("\n\n"))
+                    if (text.length > 200000) throw PlanException("Svaret er for langt. Afgræns undersøgelsen.")
                     completed = true
                 }
             }
@@ -177,17 +198,14 @@ internal object ChatGptPlanProtocol {
         }
         if (!completed) handle()
         if (!completed || text.isBlank()) throw PlanException("ChatGPT-svaret blev ikke fuldført. Prøv igen.")
-        if (sources.isNotEmpty()) {
-            text.append("\n\nKildehenvisninger fra websøgningen:\n")
-            sources.forEach { (url, title) -> text.append("- ").append(title).append(": ").append(url).append('\n') }
-        }
-        return text.toString()
+        onText(text.toString())
+        return ResearchPass(text.toString(), webCalls, if (webCalls > 0) sources.values.toList() else emptyList())
     }
 
     fun errorDescription(code: String, status: Int): String = when {
         code == "subscription_sharing_usage_limit_exceeded" || status == 429 -> "ChatGPT-brugsgrænsen er nået. Se din brugsoversigt i ChatGPT."
         code == "subscription_sharing_user_not_eligible" -> "Denne konto eller dette arbejdsområde kan ikke dele ChatGPT-planen."
-        code == "subscription_sharing_unsupported_capability" -> "Den valgte funktion understøttes ikke af modellen eller ChatGPT-planen. Prøv en anden model eller slå websøgning fra."
+        code == "subscription_sharing_unsupported_capability" -> "Den valgte funktion understøttes ikke af modellen eller ChatGPT-planen. Vælg en model med websøgning, eller brug manuel ChatGPT. En plan uden web finder ikke nye kilder."
         status == 401 -> "Forbindelsen blev afvist. Prøv at logge ind igen."
         status == 403 -> "ChatGPT afviste adgangen. Kontrollér kontoens tilladelse."
         status == 503 -> "ChatGPT er midlertidigt utilgængelig. Prøv senere."
@@ -402,8 +420,8 @@ internal class ChatGptPlan(private val context: Context) {
                 .also { if (it.isEmpty()) throw PlanException("Ingen AI-modeller er tilgængelige for denne konto.") }
         } catch (e: HttpFailure) { throw PlanException(p.errorDescription(e.code, e.status)) }
     }
-    suspend fun research(model: String, prompt: String, web: Boolean, onText: (String) -> Unit): String = withContext(Dispatchers.IO) {
-        val c = checked(p.RESOURCE + "/responses", "POST", access(), p.requestBody(model, prompt, web).toString())
+    suspend fun research(model: String, instructions: String, prompt: String, web: Boolean, onText: (String) -> Unit = {}): ResearchPass = withContext(Dispatchers.IO) {
+        val c = checked(p.RESOURCE + "/responses", "POST", access(), p.requestBody(model, prompt, web, instructions).toString())
         try {
             checkResponse(c)
             val scope = currentCoroutineContext()

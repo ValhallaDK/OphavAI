@@ -38,3 +38,10 @@ GitHub Actions kører JVM-enhedstest før APK-bygning. De erstatter ikke fysisk 
 - Dette er et lokalt, personligt testprojekt. Offentlig betalt eller serverhostet distribution via ChatGPT-plan kræver separat adgang/partnergodkendelse. Se https://developers.openai.com/siwc/token-sharing-open-source og https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt.
 - Der er kun én aktiv konto i denne beta. Log ud og nulstil forbindelsen for at skifte konto; administrer eller afbryd den tidligere forbindelse i ChatGPTs indstillinger. Betalingssystemet er stadig ikke aktiveret.
 
+
+## 0.6.0 · Vedholdende dyb undersøgelse
+- Start en AI-undersøgelse med historisk navn + by, uden årstal. Dyb undersøgelse er standard og bruger 3–4 AI-kald: to aktive søgerunder, ekstra søgning ved manglende kildecitationer, og én samlet rapport. Foreløbige fund og links vises undervejs. Vælg evt. hurtig undersøgelse (ét AI-kald) eller forskningsplan (ingen web).
+- Vælg en konto/model med websøgning; kontrollér status for hver runde samt antal afsluttede webværktøjskald (registreret i API-svaret) og klikbare kildecitationer. En tekstpåstand tæller ikke som en udført søgning.
+- Regression: afprøv en historisk person med et usædvanligt navn og et sted. Kontrollér både navnesøgning uden sted og alternative historiske kilder som adressebøger og PDF-registere. Et navn uden entydig identifikation er kun et spor.
+- Test første runde uden fund, nye navne/steder i anden runde, model uden webadgang, afbrudt anmodning og brugsgrænse. Ingen skjult fallback til model uden web og intet ufuldstændigt svar gemmes automatisk. Kilder og noter gemmes på forskningsopgaven; stamtræet ændres ikke.
+- Dyb undersøgelse kan bruge mere af din ChatGPT-brugsgrænse end hurtig undersøgelse. API-værktøjsadgang varierer mellem modeller og konti. Automatisk adgang til alle lukkede, billedbaserede eller ikke-indekserede arkiver er ikke implementeret.

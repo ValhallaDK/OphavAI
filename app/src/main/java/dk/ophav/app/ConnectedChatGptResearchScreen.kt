@@ -1,5 +1,7 @@
 package dk.ophav.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,11 +44,14 @@ fun ConnectedChatGptResearchDialog(
     var question by rememberSaveable(person?.id) { mutableStateOf("") }
     var context by rememberSaveable(person?.id) { mutableStateOf(aiPersonContext(person)) }
     var web by rememberSaveable { mutableStateOf(true) }
+    var deep by rememberSaveable { mutableStateOf(true) }
     var consent by remember { mutableStateOf(false) }
-    var answer by rememberSaveable { mutableStateOf("") }
+    var report by remember { mutableStateOf<ResearchReport?>(null) }
+    var liveText by remember { mutableStateOf("") }
+    var livePasses by remember { mutableStateOf<List<ResearchPass>>(emptyList()) }
+    var round by remember { mutableIntStateOf(0) }
     var submittedQuestion by rememberSaveable { mutableStateOf("") }
     var submittedModel by rememberSaveable { mutableStateOf("") }
-    var usedWeb by rememberSaveable { mutableStateOf(false) }
 
     fun refreshStatus() {
         try { status = plan.status() }
@@ -126,40 +131,89 @@ fun ConnectedChatGptResearchDialog(
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 models.forEach { model -> DropdownMenuItem(text = { Text(model.name) }, onClick = {
-                                    selected = model.slug; menu = false; answer = ""
+                                    selected = model.slug; menu = false; report = null
                                 }) }
                             }
                         }
-                        if (answer.isBlank()) {
+                        if (report == null && work.isEmpty()) {
                             OutlinedTextField(question, { question = it.take(700); consent = false },
                                 label = { Text("Hvad vil du undersøge?") },
+                                placeholder = { Text("Fx navn og by – du behøver ikke kende årstal") },
                                 modifier = Modifier.fillMaxWidth(), minLines = 2, enabled = work.isEmpty())
                             OutlinedTextField(context, { context = it.take(4000); consent = false },
                                 label = { Text("Oplysninger til undersøgelsen") },
                                 modifier = Modifier.fillMaxWidth(), minLines = 3, enabled = work.isEmpty())
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = web, onCheckedChange = { web = it; consent = false }, enabled = work.isEmpty())
-                                Text("Bed om websøgning efter historiske kilder")
+                                Text("Søg aktivt efter historiske kilder")
                             }
-                            Text("Websøgning afhænger af modellen og kontoen. Arkiver med adgangsbegrænsninger er ikke nødvendigvis tilgængelige.",
-                                style = MaterialTheme.typography.bodySmall)
+                            if (web) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = deep, onCheckedChange = { deep = it; consent = false }, enabled = work.isEmpty())
+                                    Text("Dyb undersøgelse")
+                                }
+                                Text(if (deep) "3–4 AI-kald: bred søgning, opfølgning og samlet rapport. Hvis der ingen kildecitationer er, søger agenten automatisk en ekstra gang. Foreløbige fund vises løbende."
+                                    else "1 AI-kald med aktiv websøgning. Hurtigere, men færre muligheder for opfølgning.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                Text("Vælg gerne en model med ræsonnering og websøgning. Adgang til arkiver afhænger af model og konto.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text("Kun forskningsplan · ingen nye kilder søges.", style = MaterialTheme.typography.bodySmall)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = work.isEmpty())
-                                Text("Jeg godkender at sende disse oplysninger til OpenAI og bruge min ChatGPT-plan.")
+                                Text("Jeg godkender at sende oplysningerne og eventuelle arbejdsnotater til OpenAI og bruge min ChatGPT-plan til ${if (web && deep) "3–4" else "1"} AI-kald.")
                             }
                         }
                     }
                 }
-                if (answer.isNotBlank()) {
-                    Text("Svar fra ${submittedModel}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(answer)
+                report?.let { result ->
+                    Text("Forskningsresultat · $submittedModel", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(result.coverage, color = if (result.depth != ResearchDepth.PLAN && result.webCalls == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge)
+                    Text(result.answer)
+                    if (result.sources.isNotEmpty()) {
+                        Text("Kilder fra webværktøjet (${result.sources.size})", style = MaterialTheme.typography.titleMedium)
+                        result.sources.forEach { source ->
+                            TextButton(onClick = {
+                                if (safeResearchSource(source.url)) {
+                                    if (!runCatching { androidContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))); true }.getOrDefault(false)) {
+                                        problem = "Linket kunne ikke åbnes."
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text(source.title) }
+                        }
+                    } else if (result.depth != ResearchDepth.PLAN) {
+                        Text("Ingen kildecitationer modtaget fra webværktøjet.", color = MaterialTheme.colorScheme.error)
+                    }
                     Text("AI-fund er ikke verificeret af Ophav. Kontrollér kilderne, før du ændrer stamtræet.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { answer = ""; consent = false }) { Text("Ny undersøgelse") }
+                    TextButton(onClick = {
+                        context = (context.take(1400) + "\n\nTidligere AI-spor (ubekræftede):\n" + result.answer.take(1900) +
+                            "\nKilder: " + result.sources.take(4).joinToString(" | ") { it.url }).take(4000)
+                        report = null; livePasses = emptyList(); liveText = ""; consent = false
+                    }) { Text("Undersøg videre fra disse spor") }
+                    TextButton(onClick = { report = null; livePasses = emptyList(); liveText = ""; consent = false }) { Text("Ny undersøgelse") }
                 }
                 if (work.isNotBlank()) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(work, style = MaterialTheme.typography.bodySmall)
-                    if (work.startsWith("Afventer")) TextButton(onClick = { job?.cancel() }) { Text("Annuller login") }
+                    if (livePasses.isNotEmpty() || liveText.isNotBlank()) {
+                        Text("Live · foreløbige fund", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        if (liveText.isNotBlank()) {
+                            Text("Agenten skriver nu…", style = MaterialTheme.typography.labelLarge)
+                            Text(liveText.takeLast(16000))
+                        }
+                        livePasses.forEachIndexed { index, pass ->
+                            Text("Søgerunde ${index + 1} · ${pass.webCalls} afsluttede webkald", style = MaterialTheme.typography.labelLarge)
+                            Text(pass.text.take(16000))
+                            pass.sources.forEach { source ->
+                                TextButton(onClick = {
+                                    if (safeResearchSource(source.url)) runCatching { androidContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url))) }
+                                }) { Text(source.title) }
+                            }
+                        }
+                    }
+                    TextButton(onClick = { job?.cancel(); consent = false }) { Text("Annuller") }
                 }
                 if (problem.isNotBlank()) Text(problem, color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = work.isEmpty(), onClick = { plan.usage() }) { Text("Administrér ChatGPT-forbrug") }
@@ -182,24 +236,42 @@ fun ConnectedChatGptResearchDialog(
             }
         },
         confirmButton = {
-            if (answer.isNotBlank()) {
+            val result = report
+            if (result != null) {
                 TextButton(enabled = work.isEmpty(), onClick = {
-                    val note = "ChatGPT-svar · $submittedModel\nWebsøgning anmodet: ${if (usedWeb) "Ja" else "Nej"}\nKilder og påstande er ikke verificeret af Ophav.\n\n$answer"
-                    onSave(ResearchTask(personId = person?.id.orEmpty(), question = submittedQuestion, result = note, status = "I gang"))
+                    onSave(ResearchTask(personId = person?.id.orEmpty(), question = submittedQuestion, result = result.notes(submittedModel), status = "I gang"))
                 }) { Text("Gem resultat") }
             } else {
                 TextButton(enabled = work.isEmpty() && status.sharing && models.any { it.slug == selected } && question.isNotBlank() && consent,
                     onClick = {
-                        val prompt = chatGptResearchPrompt(question, context, web)
                         val selectedModel = models.first { it.slug == selected }
-                        submittedQuestion = question.trim()
-                        submittedModel = selectedModel.name
-                        usedWeb = web
-                        run("ChatGPT undersøger dit spørgsmål…") {
-                            answer = plan.research(selectedModel.slug, prompt, web) {}
-                            consent = false
+                        val q = question.trim()
+                        val c = context.trim()
+                        val depth = when {
+                            !web -> ResearchDepth.PLAN
+                            deep -> ResearchDepth.DEEP
+                            else -> ResearchDepth.QUICK
                         }
-                    }) { Text("Start undersøgelse") }
+                        submittedQuestion = q
+                        submittedModel = selectedModel.name
+                        consent = false
+                        liveText = ""; livePasses = emptyList(); round++
+                        run("Starter undersøgelsen…") {
+                            try {
+                                report = DeepResearch.run(q, c, depth,
+                                    onProgress = { work = it; liveText = ""; round++ },
+                                    onPass = { pass -> livePasses = livePasses + pass; liveText = ""; round++ }
+                                ) { instructions, input, search ->
+                                    val currentRound = round
+                                    plan.research(selectedModel.slug, instructions, input, search) { text ->
+                                        scope.launch { if (round == currentRound && work.isNotEmpty()) liveText = text }
+                                    }
+                                }
+                            } finally {
+                                round++; liveText = ""; livePasses = emptyList()
+                            }
+                        }
+                    }) { Text(if (web && deep) "Start dyb undersøgelse" else "Start undersøgelse") }
             }
         },
         dismissButton = { TextButton(enabled = work.isEmpty(), onClick = onDismiss) { Text("Luk") } }
