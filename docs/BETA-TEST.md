@@ -21,3 +21,11 @@ GitHub Actions kører JVM-enhedstest før APK-bygning. De erstatter ikke fysisk 
 - Med en privat HTTPS-beta-server: gennemgå kontekst, godkend afsendelse og test plan og eventuelt web med fiktive historiske data. Gem resultatet som opgave og kontrollér at stamtræet ikke ændres.
 - Hvis web er deaktiveret, skal serveren afvise webtilstand. Kontrollér fejl ved forkert adgangskode, netværksfejl og afbrudt svar.
 - Betalingssystemet er stadig ikke aktiveret.
+
+## 0.4.0 · ChatGPT uden server
+- Åbn Forskning → Start AI-undersøgelse. Serverindstillinger vises ikke som standard.
+- Udfyld et fiktivt historisk spørgsmål og gennemgå eventuelle personoplysninger. Vælg dyb søgning eller plan.
+- Tryk Kopiér og åbn ChatGPT. Indsæt prompten i din egen ChatGPT, og send. Ingen automatisk API-forbindelse.
+- Kopiér svaret, vend tilbage til Ophav, indsæt det og gem. Kontroller forskningsopgaven og at stamtræet er uændret.
+- Kontroller fallback til chatgpt.com, hvis appen ikke er installeret, og at spørgsmål bevares ved rotation.
+- Avanceret privat server er stadig tilgængelig; betalingssystemet er ikke aktiveret.

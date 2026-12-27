@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -36,8 +37,8 @@ class MainActivity: ComponentActivity() {
  var tasks by remember { mutableStateOf(runCatching { readTasks(prefs.getString("tasks","[]").orEmpty()) }.getOrDefault(emptyList())) }
  var taskEdit by remember { mutableStateOf<ResearchTask?>(null) }
  var taskFilter by remember { mutableStateOf("Aktive") }
- var researchPersonId by remember { mutableStateOf("") }
- var aiOpen by remember { mutableStateOf(false) }
+ var researchPersonId by rememberSaveable { mutableStateOf("") }
+ var aiOpen by rememberSaveable { mutableStateOf(false) }
  var aiEndpoint by remember { mutableStateOf(prefs.getString("aiEndpoint","").orEmpty()) }
  var aiToken by remember { mutableStateOf("") }
  fun saveTasks(next: List<ResearchTask>) {
@@ -48,7 +49,7 @@ class MainActivity: ComponentActivity() {
      saveTasks(if (tasks.any { it.id == updated.id }) tasks.map { if (it.id == updated.id) updated else it } else tasks + updated)
  }
  if (aiOpen) {
-     AiResearchDialog(
+     ChatGptResearchDialog(
          person = people.find { it.id == researchPersonId },
          endpoint = aiEndpoint,
          token = aiToken,
@@ -77,7 +78,7 @@ class MainActivity: ComponentActivity() {
  var sourceEdit by remember { mutableStateOf<ResearchSource?>(null) }
  fun saveSources(next:List<ResearchSource>){sources=next;prefs.edit().putString("sources",writeSources(next)).apply()}
  sourceEdit?.let { s -> SourceDialog(s,people,onDismiss={sourceEdit=null},onSave={ updated -> saveSources(sources.filter{it.id!=updated.id}+updated);sourceEdit=null }) }
- var tab by remember { mutableStateOf("Hjem") }
+ var tab by rememberSaveable { mutableStateOf("Hjem") }
  var focusId by remember { mutableStateOf("") }
  var query by remember { mutableStateOf("") }
  var edit by remember { mutableStateOf<Int?>(null) }
@@ -172,8 +173,8 @@ class MainActivity: ComponentActivity() {
          Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),modifier=Modifier.fillMaxWidth()) {
              Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                  Text("Ophav AI",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary)
-                 Text("Specialiseret slægtsforskning med forskningsplan og offentlig websøgning.")
-                 Text(if (aiEndpoint.isBlank() || aiToken.isBlank()) "Beta · serveropsætning påkrævet" else "Beta · serveroplysninger angivet",style=MaterialTheme.typography.labelMedium)
+                 Text("Undersøg din slægt med ChatGPT, og gem resultaterne direkte i Ophav.")
+                 Text("Privat beta · klar uden serveropsætning",style=MaterialTheme.typography.labelMedium)
                  Button(onClick={aiOpen=true},modifier=Modifier.fillMaxWidth()){Text("Start AI-undersøgelse")}
              }
          }
