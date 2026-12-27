@@ -2,6 +2,9 @@ package dk.ophav.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -32,11 +35,24 @@ class MainActivity: ComponentActivity() {
  var query by remember { mutableStateOf("") }
  var edit by remember { mutableStateOf<Int?>(null) }
  fun save(next:List<Person>) { people=next; val a=JSONArray(); next.forEach { a.put(JSONObject().put("name",it.name).put("born",it.born).put("place",it.place).put("notes",it.notes).put("id",it.id).put("father",it.father).put("mother",it.mother)) }; prefs.edit().putString("people",a.toString()).apply() }
+ val context=LocalContext.current
+ var transferMessage by remember { mutableStateOf("") }
+ var pendingImport by remember { mutableStateOf<List<Person>?>(null) }
+ val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+ if(uri!=null)runCatching{
+ val bytes=context.contentResolver.openInputStream(uri)!!.use{it.readNBytesCompat(10*1024*1024)}
+ Gedcom.decode(bytes.toString(Charsets.UTF_8))
+ }.onSuccess{pendingImport=it}.onFailure{transferMessage="Import mislykkedes: "+it.message}
+ }
+ val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+ if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)!!.use{it.write(Gedcom.encode(people).toByteArray(Charsets.UTF_8))}}.onSuccess{transferMessage="GEDCOM gemt"}.onFailure{transferMessage="Eksport mislykkedes: "+it.message}
+ }
+ pendingImport?.let{incoming->AlertDialog(onDismissRequest={pendingImport=null},title={Text("Importér stamtræ?")},text={Text("${incoming.size} personer tilføjes. Eksisterende personer beholdes. Kun navn, fødsel, noter og forældre importeres. Dubletter sammenlægges ikke.")},confirmButton={TextButton(onClick={save(people+incoming);pendingImport=null;transferMessage="Import gennemført"}){Text("Importér")}},dismissButton={TextButton(onClick={pendingImport=null}){Text("Annuller")}})}
  Scaffold(bottomBar={ NavigationBar { listOf("Hjem","Personer","Slægt","Forskning","Kilder").forEach { t -> NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Text(when(t){"Hjem"->"⌂";"Personer"->"♧";"Slægt"->"♧";"Forskning"->"✦";else->"▤"},fontSize=22.sp)},label={Text(t)}) } } }) { padding ->
  LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
  item { Text("O P H A V",style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.primary); Text("Din historie begynder før dig.",color=MaterialTheme.colorScheme.secondary) }
  when(tab) {
- "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer i dit arkiv"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("Fortsæt din forskning",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
+ "Hjem" -> { item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp)) { Text("Dit slægtsunivers",style=MaterialTheme.typography.headlineSmall); Text("${people.size} personer i dit arkiv"); Spacer(Modifier.height(12.dp)); Button(onClick={edit=-1}){Text("Tilføj en person")} } } }; item { Text("GEDCOM",style=MaterialTheme.typography.titleLarge); Text("Foreløbig import og eksport af grunddata."); OutlinedButton(onClick={importer.launch(arrayOf("*/*"))}){Text("Importér GEDCOM")}; OutlinedButton(onClick={exporter.launch("Ophav.ged")},enabled=people.isNotEmpty()){Text("Eksportér GEDCOM")}; Text(transferMessage); Text("Fortsæt din forskning",style=MaterialTheme.typography.titleLarge) }; items(people.takeLast(5).reversed()){p-> OutlinedButton(onClick={edit=people.indexOf(p)},modifier=Modifier.fillMaxWidth()){Text(p.name)} } }
  "Personer" -> { item { OutlinedTextField(query,{query=it},label={Text("Søg efter navn eller sted")},modifier=Modifier.fillMaxWidth()); Button(onClick={edit=-1}){Text("Ny person")} }; items(people.indices.filter { people[it].name.contains(query,true)||people[it].place.contains(query,true) }){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text(listOf(p.born,p.place).filter{it.isNotBlank()}.joinToString(" · "))}} } }
  "Slægt" -> { item { Text("Familierelationer",style=MaterialTheme.typography.headlineSmall); Text("Vælg en person for at se anerne."); if(people.isNotEmpty()){ ParentPicker("Hovedperson",focusId.ifBlank{people.first().id},people){focusId=it}; AncestorTree(people.find{it.id==focusId}?:people.first(),people){p->edit=people.indexOf(p)} } }; items(people.indices.toList()){i-> val p=people[i]; Card(onClick={edit=i},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge); Text("Far: "+(people.find{it.id==p.father}?.name?:"Ukendt")); Text("Mor: "+(people.find{it.id==p.mother}?.name?:"Ukendt")); Text("Børn: "+people.filter{it.father==p.id||it.mother==p.id}.joinToString{it.name}.ifBlank{"Ingen registreret"})}} } }
  "Forskning" -> { item { Text("Forskningsværksted",style=MaterialTheme.typography.headlineSmall); Text("AI-forskning er endnu ikke tilsluttet. Gem foreløbige spor og spørgsmål i personens noter.") }; items(people.filter{it.notes.isNotBlank()}){p->Card{Column(Modifier.padding(16.dp)){Text(p.name);Text(p.notes)}}} }
@@ -112,4 +128,11 @@ fun hasAncestor(start:String,target:String?,people:List<Person>):Boolean {
  }
  }
  }
+}
+
+private fun java.io.InputStream.readNBytesCompat(limit:Int):ByteArray {
+ val out=java.io.ByteArrayOutputStream()
+ val buffer=ByteArray(8192)
+ while(true){val n=read(buffer);if(n<0)break;require(out.size()+n<=limit){"Filen er for stor (maks. 10 MB)"};out.write(buffer,0,n)}
+ return out.toByteArray()
 }
