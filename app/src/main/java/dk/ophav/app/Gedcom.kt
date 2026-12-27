@@ -16,7 +16,7 @@ object Gedcom {
    require(head[1] !in ids){"Dublet i GEDCOM"}
    val id=java.util.UUID.randomUUID().toString()
    ids[head[1]]=id
-   var name="";var born="";var place="";var notes="";var event=""
+   var name="";var born="";var place="";var notes="";var event="";var died="";var deathPlace="";var occupation=""
    for(line in r.drop(1)){
     val parts=line.split(" ",limit=3)
     if(parts.size<2)continue
@@ -24,13 +24,17 @@ object Gedcom {
     if(parts[0]=="1"){
      event=parts[1]
      if(event=="NAME")name=value.replace("/","").trim()
+     if(event=="OCCU")occupation=value
      if(event=="NOTE")notes+=value+"\n"
     }else if(parts[0]=="2"&&event=="BIRT"){
      if(parts[1]=="DATE")born=value
      if(parts[1]=="PLAC")place=value
+    }else if(parts[0]=="2"&&event=="DEAT"){
+     if(parts[1]=="DATE")died=value
+     if(parts[1]=="PLAC")deathPlace=value
     }
    }
-   persons.add(Person(name.ifBlank{"Ukendt"},born,place,notes.trim(),id))
+   persons.add(Person(name.ifBlank{"Ukendt"},born,place,notes.trim(),id,died=died,occupation=occupation,deathPlace=deathPlace))
   }
   val links=mutableMapOf<String,Pair<String,String>>()
   for(r in records){
@@ -56,6 +60,8 @@ object Gedcom {
   for(p in people){
    appendLine("0 "+ids[p.id]+" INDI");appendLine("1 NAME "+clean(p.name))
    if(p.born.isNotBlank()||p.place.isNotBlank()){appendLine("1 BIRT");if(p.born.isNotBlank())appendLine("2 DATE "+clean(p.born));if(p.place.isNotBlank())appendLine("2 PLAC "+clean(p.place))}
+   if(p.died.isNotBlank()||p.deathPlace.isNotBlank()){appendLine("1 DEAT");if(p.died.isNotBlank())appendLine("2 DATE "+clean(p.died));if(p.deathPlace.isNotBlank())appendLine("2 PLAC "+clean(p.deathPlace))}
+   if(p.occupation.isNotBlank())appendLine("1 OCCU "+clean(p.occupation))
    if(p.notes.isNotBlank())appendLine("1 NOTE "+clean(p.notes))
    families.forEachIndexed{i,f->if(p in f.value)appendLine("1 FAMC @F"+(i+1)+"@");if(p.id==f.key.first||p.id==f.key.second)appendLine("1 FAMS @F"+(i+1)+"@")}
   }
